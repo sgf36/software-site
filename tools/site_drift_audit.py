@@ -41,14 +41,17 @@ SITES = {
     "wren": dict(docroot="wren.spencerfields.com", repo=OD / "wren", sub="web", branch="main"),
     "easy-post": dict(docroot="easy-post.spencerfields.com", repo=OD / "EasyPost-Desktop-App", sub="site", branch="main"),
     "dawnlist": dict(docroot="dawnlist.spencerfields.com", repo=U / "dawnlist-site", sub="", branch="main"),
-    "software": dict(docroot="software.spencerfields.com", repo=OD / "sites/software-site", sub="", branch="main"),
+    "software": dict(docroot="software.spencerfields.com", repo=OD / "sites/software-site", sub="", branch="main",
+                     # go/ (click counter) and shop-stats/ come from the Etsy dashboard repo.
+                     extra=[("go/", OD / "etsy/dashboard", "web/go/", "main"),
+                            ("shop-stats/", OD / "etsy/dashboard", "web/", "main")]),
     "dmarc": dict(docroot="dmarc.spencerfields.com", local=OD / "tenant-security/dmarc-dashboard/web"),
     "aptitude": dict(docroot="aptitude-advanced-practice.spencerfields.com", local=OD / "job-search/assessment-prep/site/public"),
     "impressiveoutreach": dict(docroot="impressiveoutreach.spencerfields.com", local=U / "impressiveoutreach-site/web"),
 }
 TEXT = {".html", ".htm", ".css", ".js", ".json", ".php", ".txt", ".xml", ".svg", ".md", ".webmanifest", ".htaccess", ".csv", ".ini"}
 # Repo files that are tooling, never served.
-NOT_SERVED = re.compile(r"(^|/)(_[^/]*|deploy[^/]*\.py|README[^/]*|HANDOFF[^/]*|tools/.*|tests?/.*|.*\.sha256|.*\.pyc|__pycache__/.*|\.git.*|.*\.py|.*\.ps1|.*\.patch)$")
+NOT_SERVED = re.compile(r"^shop-stats/go/|(^|/)(_[^/]*|deploy[^/]*\.py|README[^/]*|HANDOFF[^/]*|tools/.*|tests?/.*|.*\.sha256|.*\.pyc|__pycache__/.*|\.git.*|.*\.py|.*\.ps1|.*\.patch)$")
 # Live files that are server state, not source.
 SERVER_STATE = re.compile(r"(^|/)(\.well-known/.*|cgi-bin/.*|error_log|.*\.cache.*|cache/.*|data/.*|logs?/.*|\.user\.ini|php\.ini|.*-cache\.json|ig-media/.*|pin-media/.*|contact-strings\.php|\.htaccess)$")
 
@@ -103,6 +106,14 @@ def live_bytes(root, rel):
         return b""
 
 
+def api_norm(b):
+    """cPanel's get_file_content treats HTML-looking files as editor input: it
+    moves whitespace and inserts or merges <meta charset> tags. Compare what
+    is left once both are removed."""
+    b = re.sub(rb'<meta charset="?utf-8"?\s*/?>', b"", b, flags=re.I)
+    return re.sub(rb"\s+", b"", b)
+
+
 def norm(rel, b):
     if Path(rel).suffix.lower() in TEXT or rel.endswith(".htaccess"):
         return b.replace(b"\r\n", b"\n").rstrip(b"\n")
@@ -127,7 +138,12 @@ def audit(name, cfg):
         names = git(repo, "ls-tree", "-r", "--name-only", ref, "--", sub or ".").decode().splitlines()
         cut = len(sub) + 1 if sub else 0
         src = {n[cut:]: n for n in names}
-        read_src = lambda rel: git(repo, "show", f"{ref}:{src[rel]}")
+        src = {k: (repo, ref, v) for k, v in src.items()}
+        for prefix, xrepo, xsub, xbranch in cfg.get("extra", []):
+            git(xrepo, "fetch", "-q", "origin")
+            for n in git(xrepo, "ls-tree", "-r", "--name-only", f"origin/{xbranch}", "--", xsub).decode().splitlines():
+                src[prefix + n[len(xsub):]] = (xrepo, f"origin/{xbranch}", n)
+        read_src = lambda rel: git(src[rel][0], "show", f"{src[rel][1]}:{src[rel][2]}")
     else:
         repo, ref, head = None, None, "no repo: compared with " + str(cfg["local"])
         base = cfg["local"]
@@ -151,8 +167,8 @@ def audit(name, cfg):
         sb = read_src(rel)
         if norm(rel, lb) == norm(rel, sb):
             return "same", rel, ""
-        if rel.endswith((".php", ".htaccess", ".ini")) and re.sub(rb"\s+", b"", lb) == re.sub(rb"\s+", b"", sb):
-            return "same", rel, ""  # read through the API, which reshuffles whitespace
+        if rel.endswith((".php", ".htaccess", ".ini")) and api_norm(lb) == api_norm(sb):
+            return "same", rel, ""  # read through the API, which rewrites <head> (see api_norm)
         return "differ", rel, history(repo, ref, rel, lb) if repo else "differs from local source"
 
     with ThreadPoolExecutor(8) as ex:
