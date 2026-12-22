@@ -51,7 +51,7 @@ SITES = {
 }
 TEXT = {".html", ".htm", ".css", ".js", ".json", ".php", ".txt", ".xml", ".svg", ".md", ".webmanifest", ".htaccess", ".csv", ".ini"}
 # Repo files that are tooling, never served.
-NOT_SERVED = re.compile(r"^shop-stats/go/|(^|/)(_[^/]*|deploy[^/]*\.py|README[^/]*|HANDOFF[^/]*|tools/.*|tests?/.*|.*\.sha256|.*\.pyc|__pycache__/.*|\.git.*|.*\.py|.*\.ps1|.*\.patch)$")
+NOT_SERVED = re.compile(r"^shop-stats/go/|^_src/|(^|/)(_[^/]*|deploy[^/]*\.py|README[^/]*|HANDOFF[^/]*|tools/.*|tests?/.*|.*\.sha256|.*\.pyc|__pycache__/.*|\.git.*|.*\.py|.*\.ps1|.*\.patch)$")
 # Live files that are server state, not source.
 SERVER_STATE = re.compile(r"(^|/)(\.well-known/.*|cgi-bin/.*|error_log|.*\.cache.*|cache/.*|data/.*|logs?/.*|\.user\.ini|php\.ini|.*-cache\.json|ig-media/.*|pin-media/.*|contact-strings\.php|\.htaccess)$")
 
